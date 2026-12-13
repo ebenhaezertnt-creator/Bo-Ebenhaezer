@@ -377,31 +377,61 @@ async function resetMedia(id){
 }
 
 
+
 async function music(){
  const a=(await rows("media_assets","sort_order")).find(x=>x.slot_key==="background_music");
  if(!a)throw new Error("Slot lagu belum tersedia di database.");
  const current=esc(a.image_url||"Peaceful Rest.mp3");
- shell("Lagu Website","<div class='card form'><div class='section-head'><div><h3>Musik Latar Website</h3><p class='muted'>Ganti lagu yang diputar pada website GMIH Ebenhaezer Ternate.</p></div></div><label>Lagu yang sedang digunakan<audio controls preload='metadata' src='"+current+"' style='display:block;width:100%;margin-top:10px'></audio></label><label>Pilih lagu baru (MP3)<input id='musicFile' type='file' accept='.mp3,audio/mpeg,audio/mp3'><span class='muted'>Format MP3, maksimal 20 MB. Lagu baru akan langsung diterapkan ke website setelah berhasil diunggah.</span></label><div class='actions'><button class='primary' id='musicUploadBtn' type='button' onclick='uploadMusic()'>⬆ Upload & Terapkan Lagu</button><button type='button' onclick='music()'>Muat Ulang</button></div><p class='muted'>Lagu disimpan di penyimpanan media website. Pengunjung akan mendengar lagu terbaru setelah halaman dimuat ulang.</p></div>");
+ const fileName=(a.image_url||"Peaceful Rest.mp3").split("/").pop().split("?")[0];
+ shell("Lagu Website","<div class='card form'><div class='section-head'><div><h3>Musik Latar Website</h3><p class='muted'>Unggah lagu MP3 baru untuk mengganti musik latar website.</p></div></div><div class='notice'><strong>Lagu aktif</strong><p id='activeMusicName' style='overflow-wrap:anywhere'>"+esc(decodeURIComponent(fileName))+"</p><audio id='activeMusicPreview' controls preload='metadata' src='"+current+"' style='display:block;width:100%;margin-top:10px'></audio></div><label>Pilih file lagu baru (MP3)<input id='musicFile' type='file' accept='.mp3,audio/mpeg,audio/mp3' onchange='previewMusicFile()'><span class='muted'>Pilih file MP3 dari HP atau komputer. Maksimal 20 MB.</span></label><div id='newMusicPreviewWrap' style='display:none'><strong>Pratinjau lagu baru</strong><p id='newMusicName' class='muted'></p><audio id='newMusicPreview' controls preload='metadata' style='display:block;width:100%'></audio></div><div class='actions'><button class='primary' id='musicUploadBtn' type='button' onclick='uploadMusic()'>⬆ Upload & Terapkan Lagu</button><button type='button' onclick='music()'>Batal / Muat Ulang</button></div><p id='musicStatus' class='muted' role='status' aria-live='polite'>Setelah upload berhasil, lagu baru langsung menjadi musik latar website.</p></div>");
+}
+function previewMusicFile(){
+ const input=$("musicFile"),file=input?.files?.[0],wrap=$("newMusicPreviewWrap"),audio=$("newMusicPreview"),name=$("newMusicName");
+ if(!file){if(wrap)wrap.style.display="none";return;}
+ if(!/\.mp3$/i.test(file.name)){alert("Pilih file dengan ekstensi .mp3.");input.value="";wrap.style.display="none";return;}
+ if(file.size>20*1024*1024){alert("Ukuran MP3 maksimal 20 MB.");input.value="";wrap.style.display="none";return;}
+ if(window.musicPreviewObjectUrl)URL.revokeObjectURL(window.musicPreviewObjectUrl);
+ window.musicPreviewObjectUrl=URL.createObjectURL(file);
+ name.textContent=file.name+" • "+(file.size/1024/1024).toFixed(2)+" MB";
+ audio.src=window.musicPreviewObjectUrl;wrap.style.display="block";
 }
 async function uploadMusic(){
- const input=$("musicFile"),file=input?.files?.[0],btn=$("musicUploadBtn");
+ const input=$("musicFile"),file=input?.files?.[0],btn=$("musicUploadBtn"),status=$("musicStatus");
  if(!file)return alert("Pilih file lagu MP3 terlebih dahulu.");
- if(!/\.mp3$/i.test(file.name)||(file.type&&file.type!=="audio/mpeg"&&!file.type.startsWith("audio/")))return alert("File harus berformat MP3.");
+ if(!/\.mp3$/i.test(file.name))return alert("File harus berformat MP3 (.mp3).");
+ if(file.size===0)return alert("File MP3 kosong atau tidak terbaca.");
  if(file.size>20*1024*1024)return alert("Ukuran lagu maksimal 20 MB.");
- if(btn){btn.disabled=true;btn.textContent="Mengunggah lagu…";}
+ if(btn){btn.disabled=true;btn.textContent="Mengunggah…";}
+ if(status)status.textContent="Sedang mengunggah file MP3. Jangan tutup halaman ini.";
+ let uploadedPath=null;
  try{
   const {data:{session}}=await sb.auth.getSession();
   if(!session)throw new Error("Sesi admin berakhir. Silakan login kembali.");
-  const path="music/"+Date.now()+"-"+crypto.randomUUID()+".mp3";
-  const up=await sb.storage.from("site-media").upload(path,file,{cacheControl:"3600",upsert:false,contentType:"audio/mpeg"});
+  const {data:old,error:oldError}=await sb.from("media_assets").select("image_url").eq("slot_key","background_music").single();
+  if(oldError)throw oldError;
+  uploadedPath="music/"+Date.now()+"-"+crypto.randomUUID()+".mp3";
+  const up=await sb.storage.from("site-media").upload(uploadedPath,file,{cacheControl:"0",upsert:false,contentType:"audio/mpeg"});
   if(up.error)throw up.error;
-  const url=sb.storage.from("site-media").getPublicUrl(path).data.publicUrl;
-  const saved=await sb.from("media_assets").update({image_url:url,active:true,updated_at:new Date().toISOString()}).eq("slot_key","background_music").select("id").maybeSingle();
+  const url=sb.storage.from("site-media").getPublicUrl(uploadedPath).data.publicUrl;
+  const saved=await sb.from("media_assets").update({image_url:url,active:true,updated_at:new Date().toISOString()}).eq("slot_key","background_music").select("id").single();
   if(saved.error)throw saved.error;
-  if(!saved.data)throw new Error("Data pengaturan lagu tidak ditemukan. Muat ulang halaman atau hubungi pengelola.");
-  alert("✓ Lagu berhasil diunggah dan diterapkan ke website.");
+  if(!saved.data)throw new Error("Pengaturan lagu tidak ditemukan setelah upload.");
+  if(old?.image_url){
+   const marker="/storage/v1/object/public/site-media/";
+   const pos=old.image_url.indexOf(marker);
+   if(pos>=0){const oldPath=decodeURIComponent(old.image_url.slice(pos+marker.length).split("?")[0]);if(oldPath&&oldPath!==uploadedPath)await sb.storage.from("site-media").remove([oldPath]);}
+  }
+  if(status)status.textContent="Berhasil! Lagu baru sudah diterapkan. Muat ulang website untuk mendengar lagu terbaru.";
+  alert("✓ Lagu MP3 berhasil diunggah dan diterapkan ke website.");
+  if(window.musicPreviewObjectUrl){URL.revokeObjectURL(window.musicPreviewObjectUrl);window.musicPreviewObjectUrl=null;}
   await music();
- }catch(e){alert("Gagal mengganti lagu: "+(e?.message||e));if(btn){btn.disabled=false;btn.textContent="⬆ Upload & Terapkan Lagu";}}
+ }catch(e){
+  if(uploadedPath)await sb.storage.from("site-media").remove([uploadedPath]);
+  const detail=[e?.message,e?.statusCode,e?.error].filter(Boolean).join(" • ");
+  if(status)status.textContent="Upload gagal: "+(detail||"Kesalahan tidak diketahui");
+  alert("Gagal mengganti lagu MP3: "+(detail||e));
+  if(btn){btn.disabled=false;btn.textContent="⬆ Upload & Terapkan Lagu";}
+ }
 }
 
 async function remove(table,id,back){if(!confirm("Hapus data ini?"))return;try{await delRow(table,id);back()}catch(e){alert(e.message)}}
