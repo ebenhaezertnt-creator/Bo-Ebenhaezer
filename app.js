@@ -4,7 +4,7 @@ const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const ADMIN_EMAIL="gmih@ebenhaezer.local";
 const items=[
  ["dashboard","Dashboard"],["gereja","Profil Gereja"],["layout","Konfigurasi Layout"],
- ["banner","Banner & QRIS"],["slideshow","Slideshow Website"],["media","Media Website"],["jadwal","Jadwal Ibadah"],["ministri","Ministri"],
+ ["banner","Banner & QRIS"],["slideshow","Slideshow Website"],["media","Media Website"],["music","Lagu Website"],["jadwal","Jadwal Ibadah"],["ministri","Ministri"],
  ["dokumentasi","Dokumentasi Foto"],["arsip","Arsip Foto Jemaat"],["kontak","Kontak & Header"],
  ["harian","Ayat & Renungan"],["pengaturan","Pengaturan"]
 ];
@@ -376,9 +376,37 @@ async function resetMedia(id){
  try{const r=await sb.from("media_assets").update({image_url:null,updated_at:new Date().toISOString()}).eq("id",id);if(r.error)throw r.error;media()}catch(e){alert(e.message)}
 }
 
+
+async function music(){
+ const a=(await rows("media_assets","sort_order")).find(x=>x.slot_key==="background_music");
+ if(!a)throw new Error("Slot lagu belum tersedia di database.");
+ const current=esc(a.image_url||"Peaceful Rest.mp3");
+ shell("Lagu Website","<div class='card form'><div class='section-head'><div><h3>Musik Latar Website</h3><p class='muted'>Ganti lagu yang diputar pada website GMIH Ebenhaezer Ternate.</p></div></div><label>Lagu yang sedang digunakan<audio controls preload='metadata' src='"+current+"' style='display:block;width:100%;margin-top:10px'></audio></label><label>Pilih lagu baru (MP3)<input id='musicFile' type='file' accept='.mp3,audio/mpeg,audio/mp3'><span class='muted'>Format MP3, maksimal 20 MB. Lagu baru akan langsung diterapkan ke website setelah berhasil diunggah.</span></label><div class='actions'><button class='primary' id='musicUploadBtn' type='button' onclick='uploadMusic()'>⬆ Upload & Terapkan Lagu</button><button type='button' onclick='music()'>Muat Ulang</button></div><p class='muted'>Lagu disimpan di penyimpanan media website. Pengunjung akan mendengar lagu terbaru setelah halaman dimuat ulang.</p></div>");
+}
+async function uploadMusic(){
+ const input=$("musicFile"),file=input?.files?.[0],btn=$("musicUploadBtn");
+ if(!file)return alert("Pilih file lagu MP3 terlebih dahulu.");
+ if(!/\.mp3$/i.test(file.name)||(file.type&&file.type!=="audio/mpeg"&&!file.type.startsWith("audio/")))return alert("File harus berformat MP3.");
+ if(file.size>20*1024*1024)return alert("Ukuran lagu maksimal 20 MB.");
+ if(btn){btn.disabled=true;btn.textContent="Mengunggah lagu…";}
+ try{
+  const {data:{session}}=await sb.auth.getSession();
+  if(!session)throw new Error("Sesi admin berakhir. Silakan login kembali.");
+  const path="music/"+Date.now()+"-"+crypto.randomUUID()+".mp3";
+  const up=await sb.storage.from("site-media").upload(path,file,{cacheControl:"3600",upsert:false,contentType:"audio/mpeg"});
+  if(up.error)throw up.error;
+  const url=sb.storage.from("site-media").getPublicUrl(path).data.publicUrl;
+  const saved=await sb.from("media_assets").update({image_url:url,active:true,updated_at:new Date().toISOString()}).eq("slot_key","background_music").select("id").maybeSingle();
+  if(saved.error)throw saved.error;
+  if(!saved.data)throw new Error("Data pengaturan lagu tidak ditemukan. Muat ulang halaman atau hubungi pengelola.");
+  alert("✓ Lagu berhasil diunggah dan diterapkan ke website.");
+  await music();
+ }catch(e){alert("Gagal mengganti lagu: "+(e?.message||e));if(btn){btn.disabled=false;btn.textContent="⬆ Upload & Terapkan Lagu";}}
+}
+
 async function remove(table,id,back){if(!confirm("Hapus data ini?"))return;try{await delRow(table,id);back()}catch(e){alert(e.message)}}
 async function pengaturan(){shell("Pengaturan",`<div class="card"><h3>Pengaturan Back Office</h3><p>Backend: Supabase</p><p>Frontend: GitHub Pages</p><button class="danger" onclick="logout()">Keluar</button></div>`)}
 async function logout(){await sb.auth.signOut();location.reload()}
-async function show(id){const it=items.find(x=>x[0]===id);$("pageTitle").textContent=it?.[1]||"Back Office";document.querySelectorAll(".navitem").forEach(b=>b.classList.toggle("active",b.dataset.id===id));try{if(id==="dashboard")await dashboard();else if(id==="gereja")await gereja();else if(id==="layout")await layout();else if(id==="banner")await banner();else if(id==="slideshow")await slideshow();else if(id==="media")await media();else if(id==="jadwal")await jadwal();else if(id==="ministri")await ministri();else if(id==="dokumentasi")await photos();else if(id==="arsip")await photos("Jemaat");else if(id==="kontak")await kontak();else if(id==="harian")await harian();else await pengaturan()}catch(e){shell("Error",`<div class="card"><h3>Gagal memuat data</h3><p>${esc(e.message)}</p></div>`)}}
-const navIcons={"dashboard":"⌂","gereja":"◈","layout":"▦","banner":"◉","slideshow":"▣","media":"▧","jadwal":"◷","ministri":"♙","dokumentasi":"▣","arsip":"▤","kontak":"☎","harian":"✦","pengaturan":"⚙"};const nav=$("nav");nav.innerHTML=items.map((x,i)=>`<button class="navitem ${i===0?"active":""}" data-id="${x[0]}"><span class="navicon">${navIcons[x[0]]||"•"}</span><span>${x[1]}</span></button>`).join("");nav.querySelectorAll("button").forEach(b=>b.onclick=()=>show(b.dataset.id));
+async function show(id){const it=items.find(x=>x[0]===id);$("pageTitle").textContent=it?.[1]||"Back Office";document.querySelectorAll(".navitem").forEach(b=>b.classList.toggle("active",b.dataset.id===id));try{if(id==="dashboard")await dashboard();else if(id==="gereja")await gereja();else if(id==="layout")await layout();else if(id==="banner")await banner();else if(id==="slideshow")await slideshow();else if(id==="media")await media();else if(id==="music")await music();else if(id==="jadwal")await jadwal();else if(id==="ministri")await ministri();else if(id==="dokumentasi")await photos();else if(id==="arsip")await photos("Jemaat");else if(id==="kontak")await kontak();else if(id==="harian")await harian();else await pengaturan()}catch(e){shell("Error",`<div class="card"><h3>Gagal memuat data</h3><p>${esc(e.message)}</p></div>`)}}
+const navIcons={"dashboard":"⌂","gereja":"◈","layout":"▦","banner":"◉","slideshow":"▣","media":"▧","music":"♫","jadwal":"◷","ministri":"♙","dokumentasi":"▣","arsip":"▤","kontak":"☎","harian":"✦","pengaturan":"⚙"};const nav=$("nav");nav.innerHTML=items.map((x,i)=>`<button class="navitem ${i===0?"active":""}" data-id="${x[0]}"><span class="navicon">${navIcons[x[0]]||"•"}</span><span>${x[1]}</span></button>`).join("");nav.querySelectorAll("button").forEach(b=>b.onclick=()=>show(b.dataset.id));
 init();
