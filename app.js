@@ -297,7 +297,17 @@ async function media(){
    rows("ministries"),
    rows("photos")
   ]);
-  const visibleAssets=a.filter(x=>x.image_url||x.fallback_data);
+  const christmasAsset=a.find(x=>x.slot_key==="christmas_banner");
+  const visibleAssets=a.filter(x=>x.slot_key!=="christmas_banner"&&(x.image_url||x.fallback_data));
+  const christmasHtml=christmasAsset?`<div class="card">
+   <div class="section-head"><div><h3>Banner Natal Paling Atas</h3><p class="muted">Gambar ini tampil paling atas di halaman Beranda, tepat sebelum slideshow. Ganti kapan saja dari sini.</p></div></div>
+   <div class="media-card" style="max-width:760px">
+    <div class="media-preview"><img src="${esc(christmasAsset.image_url||"https://ebenhaezertnt-creator.github.io/GMIHTERNATE/assets/natal.jpg")}" alt="Banner Natal paling atas" onerror="this.closest('.media-preview').innerHTML='<div class=&quot;empty-media&quot;>Pratinjau banner tidak tersedia</div>'"></div>
+    <div class="media-info"><strong>${esc(christmasAsset.title||"Banner Natal Paling Atas")}</strong><span>Posisi: paling atas, sebelum slideshow</span></div>
+    <input id="mediaFile_${christmasAsset.id}" type="file" accept="image/*" hidden onchange="replaceMedia(${christmasAsset.id})">
+    <div class="actions"><button class="primary" type="button" onclick="document.getElementById('mediaFile_${christmasAsset.id}').click()">Ganti Banner Natal</button></div>
+   </div>
+  </div>`:'<div class="card"><h3>Banner Natal</h3><p class="muted">Slot banner Natal belum tersedia di database.</p></div>';
   const staticHtml=visibleAssets.map(x=>`<div class="media-card">
    <div class="media-preview"><img src="${esc(x.image_url||x.fallback_data||"")}" alt="${esc(x.title)}" onerror="this.closest('.media-preview').innerHTML='<div class=&quot;empty-media&quot;>Gambar tidak tersedia</div>'"></div>
    <div class="media-info"><strong>${esc(x.title)}</strong><textarea id="mediaDesc_${x.id}" rows="3" placeholder="Deskripsi gambar...">${esc(x.description||"")}</textarea><button type="button" onclick="saveMediaDescription(${x.id})">Simpan deskripsi</button></div>
@@ -325,6 +335,7 @@ async function media(){
    <div class="actions"><button class="primary" onclick='photoForm(${JSON.stringify(x).replace(/'/g,"&#39;")})'>Ganti</button><button class="danger" onclick="deleteMediaRecord('photos',${x.id})">Hapus gambar</button></div>
   </div>`).join("");
   shell("Media Website",`<div class="media-page">
+   ${christmasHtml}
    <div class="card"><div class="section-head"><div><h3>Semua Gambar Website</h3><p class="muted">Gambar yang tidak tersedia disembunyikan. Gambar baru bisa ditambahkan dan dikelola dari sini.</p></div><button class="primary" type="button" onclick="photoForm()">+ Tambah Foto Website</button></div>
    <div class="media-grid">${staticHtml}</div>${staticEmpty}</div>
    ${bannerHtml?'<div class="card"><h3>Banner & QRIS Aktif</h3><div class="media-grid">'+bannerHtml+"</div></div>":""}
